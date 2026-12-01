@@ -9,7 +9,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 add_library(orderbook_options INTERFACE)
 target_compile_options(
     orderbook_options 
-    INTERFACE -fsanitize=address,undefined -Wall -Wextra -Wpedantic
+    INTERFACE -fsanitize=address,undefined -Wall -Wextra -Wpedantic -Wshadow
 )
 target_link_options(
     orderbook_options 
@@ -38,7 +38,7 @@ enable_testing()
 
 add_executable(
     orderbook_tests
-    tests/draft_test.cpp
+    tests/order_test.cpp
 )
 
 target_link_libraries(
