@@ -1,6 +1,6 @@
+#include "orderbook/order.hpp"
 #include <gtest/gtest.h>
 #include <stdexcept>
-#include "orderbook/order.hpp"
 
 TEST(OrderTest, ValidOrderStoresFields) {
   Order o{1, Side::Buy, 10, 2, 0};

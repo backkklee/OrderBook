@@ -8,21 +8,21 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 add_library(orderbook_options INTERFACE)
 target_compile_options(
-    orderbook_options 
+    orderbook_options
     INTERFACE -fsanitize=address,undefined -Wall -Wextra -Wpedantic -Wshadow
 )
 target_link_options(
-    orderbook_options 
+    orderbook_options
     INTERFACE -fsanitize=address,undefined
 )
 
 add_library(orderbook src/orderbook.cpp)
 target_include_directories(
-    orderbook 
+    orderbook
     PUBLIC include
 )
 target_link_libraries(
-    orderbook 
+    orderbook
     PRIVATE orderbook_options
 )
 

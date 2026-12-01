@@ -1,0 +1,23 @@
+# Formatting rules for this repo. Run on a file:  clang-format -i <file>
+# VS Code applies it on save (see .vscode/settings.json).
+BasedOnStyle: Google
+Language: Cpp
+Standard: c++20
+
+ColumnLimit: 100                  # Google default is 80; 100 fits long template/test lines
+IndentWidth: 2
+AccessModifierOffset: -1          # `public:` / `private:` indented 1 space inside the class
+
+# Constructor initializer lists: one member per line, colon and commas leading
+PackConstructorInitializers: Never
+BreakConstructorInitializers: BeforeComma
+
+# Pointers and references bind to the type: `const Order& o`, `int* p`
+DerivePointerAlignment: false
+PointerAlignment: Left
+
+# Includes: keep the groups you write, sort within each group
+IncludeBlocks: Preserve
+SortIncludes: CaseSensitive
+
+InsertNewlineAtEOF: true
