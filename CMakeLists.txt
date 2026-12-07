@@ -39,6 +39,7 @@ enable_testing()
 add_executable(
     orderbook_tests
     tests/order_test.cpp
+    tests/order_book_test.cpp
 )
 
 target_link_libraries(
