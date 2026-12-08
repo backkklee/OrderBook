@@ -20,9 +20,9 @@ Full plan lives in the "Internship Roadmap 2027" Claude Doc; this file is the co
 6. Write-up: README with architecture diagram, latency table, trade-offs
 
 ## This week (30 Nov – 6 Dec 2026): milestone 1
-- [ ] Mon: environment (Linux/WSL2, C++20, CMake, GoogleTest); repo skeleton; one passing test
-- [ ] Tue: `Order` type: `enum class Side`, tick prices, constructor validation, tests
-- [ ] Wed: `OrderBook::add()`, `best_bid()`, `best_ask()`
+- [x] Mon: environment (Linux/WSL2, C++20, CMake, GoogleTest); repo skeleton; one passing test
+- [x] Tue: `Order` type: `enum class Side`, tick prices, constructor validation, tests
+- [x] Wed: `OrderBook::add()`, `best_bid()`, `best_ask()`
 - [ ] Thu: `cancel(id)` via hash map from id to list iterator; tests
 - [ ] Fri: matching: price-time priority, partial fills, multi-level sweeps, `Trade` records
 - [ ] Sat: refactor, README skeleton, push to GitHub. Sun: rest
