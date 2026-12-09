@@ -199,8 +199,10 @@ TEST(OrderBookTest, AddDuplicateId) {
   EXPECT_THROW((ob.add(Order{1, Side::Sell, 11, 1, 1})), std::invalid_argument);
 
   EXPECT_EQ(ob.best_bid(), 10);
+  EXPECT_EQ(ob.next_to_fill(Side::Buy), 1);
   EXPECT_FALSE(ob.best_ask().has_value());
 
   EXPECT_TRUE(ob.cancel(1));
   EXPECT_FALSE(ob.best_bid().has_value());
+  EXPECT_FALSE(ob.next_to_fill(Side::Buy).has_value());
 }

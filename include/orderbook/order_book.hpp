@@ -1,4 +1,5 @@
 #pragma once
+#include <cassert>
 #include <cstdint>
 #include <functional>
 #include <list>
@@ -12,20 +13,32 @@
 class OrderBook {
  public:
   void add(Order o) {
-    if (ids_.count(o.id())) {
-      throw std::invalid_argument{"duplicate order id"};
-    }
-
+    Side side = o.side();
     std::uint64_t id = o.id();
     std::int64_t price = o.price();
-    if (o.side() == Side::Buy) {
-      auto& level = bids_[price];
-      level.push_back(std::move(o));
-      ids_[id] = std::prev(level.end());
+    auto add_order = [&](auto& levels) {
+      auto [slot, inserted] = ids_.try_emplace(id);
+      if (!inserted) {
+        throw std::invalid_argument{"duplicate order id"};
+      }
+
+      try {
+        auto& level = levels[price];
+        level.push_back(std::move(o));
+        slot->second = std::prev(level.end());
+      } catch (...) {
+        auto level = levels.find(price);
+        if (level != levels.end() && level->second.empty()) {
+          levels.erase(level);
+        }
+        ids_.erase(slot);
+        throw;
+      }
+    };
+    if (side == Side::Buy) {
+      add_order(bids_);
     } else {
-      auto& level = asks_[price];
-      level.push_back(std::move(o));
-      ids_[id] = std::prev(level.end());
+      add_order(asks_);
     }
   }
 
@@ -45,7 +58,7 @@ class OrderBook {
     return (side == Side::Buy) ? front_id(bids_) : front_id(asks_);
   }
 
-  [[nodiscard]] bool cancel(std::uint64_t id) {
+  [[nodiscard]] bool cancel(std::uint64_t id) noexcept {
     auto found = ids_.find(id);
 
     if (found == ids_.end()) {
@@ -53,9 +66,11 @@ class OrderBook {
     }
 
     auto it = found->second;
-    auto erase_o = [](auto& levels, std::int64_t price, const auto& order_it) {
+    auto erase_o = [](auto& levels, std::int64_t price, auto order_it) {
       // Remove the order from the list
       auto level = levels.find(price);
+      // Check if cant find level only when invariant broke
+      assert(level != levels.end());
       level->second.erase(order_it);
       // Remove the level if it is empty
       if (level->second.empty()) {
