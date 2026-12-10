@@ -541,7 +541,7 @@ Code: `CMakeLists.txt`
 **Note.** Pin a release tag (e.g. `v1.15.2`) rather than a commit hash for readability.
 
 ### 21. Exception safety and invariant checks
-Status: TODO (pending fix in `add`)
+Status: REVIEWED
 Code: `OrderBook::add`, `OrderBook::cancel`
 
 **Three kinds of failure, three responses:**
@@ -558,3 +558,4 @@ Code: `OrderBook::add`, `OrderBook::cancel`
 - **basic:** if it throws, invariants still hold, but the state may have changed.
 
 **Interview answer.**
+There are 3 kinds of failure that can occur in the code. First is the bad input from outside: duplicate id,  non-positive price which will throw and unknown id will return false. Second is the  broken invariant such as missing a level in bids or asks, a stale iterator in ids. I use assert instead of handling level missing because if the it occur, the order book is corrupted, which result in many other underlying problems - which is worse than stopping. I prevent it by erasing the levels once they empty or delete any id iterator that its order is erased. The assert is compiled out under NDEBUG so its a debug-time safety net, on release build I rely on prevention and testing. Last one is resource failure, I use try catch to ensure strong guarantee if there is any failure during push_back process or adding a new level to the book. If there is, the orderbook is rolled back by removing the level if it is empty and remove the id from the ids map then rethrow. Every steps that can throw is processed first then the non-throw function. Also the cancel function can't throw so it is marked noexcept.
