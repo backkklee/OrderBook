@@ -8,11 +8,22 @@
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 #include "order.hpp"
+
+struct Trade {
+  std::uint64_t buy_id;
+  std::uint64_t sell_id;
+  std::int64_t price;
+  std::int64_t qty;
+  std::int64_t time;
+
+  bool operator==(const Trade&) const = default;
+};
 
 class OrderBook {
  public:
-  void add(Order o) {
+  std::vector<Trade> add(Order o) {
     Side side = o.side();
     std::uint64_t id = o.id();
     std::int64_t price = o.price();
@@ -40,6 +51,7 @@ class OrderBook {
     } else {
       add_order(asks_);
     }
+    return {};
   }
 
   std::optional<std::int64_t> best_bid() const {

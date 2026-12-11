@@ -28,3 +28,33 @@ TEST(OrderTest, ZeroPriceThrows) {
 TEST(OrderTest, NegativePriceThrows) {
   EXPECT_THROW((Order{1, Side::Buy, -1, 1, 0}), std::invalid_argument);
 }
+
+TEST(OrderTest, FillRemainingQty) {
+  Order o{1, Side::Buy, 10, 5, 0};
+  o.fill(3);
+  EXPECT_EQ(o.remaining_qty(), 2);
+}
+
+TEST(OrderTest, ZeroRemainingQty) {
+  Order o{1, Side::Buy, 10, 5, 0};
+  o.fill(5);
+  EXPECT_EQ(o.remaining_qty(), 0);
+}
+
+TEST(OrderTest, OverfillThrows) {
+  Order o{1, Side::Buy, 10, 5, 0};
+  EXPECT_THROW(o.fill(6), std::invalid_argument);
+  EXPECT_EQ(o.remaining_qty(), 5);
+}
+
+TEST(OrderTest, ZeroFillThrows) {
+  Order o{1, Side::Buy, 10, 5, 0};
+  EXPECT_THROW(o.fill(0), std::invalid_argument);
+  EXPECT_EQ(o.remaining_qty(), 5);
+}
+
+TEST(OrderTest, NegativeFillThrows) {
+  Order o{1, Side::Buy, 10, 5, 0};
+  EXPECT_THROW(o.fill(-1), std::invalid_argument);
+  EXPECT_EQ(o.remaining_qty(), 5);
+}
