@@ -5,7 +5,8 @@ enum class Side { Buy, Sell };
 
 class Order {
  public:
-  Order(uint64_t id, Side side, int64_t price, int64_t original_qty, int64_t time)
+  Order(std::uint64_t id, Side side, std::int64_t price, std::int64_t original_qty,
+        std::int64_t time)
       : id_{id}
       , side_{side}
       , price_{price}
@@ -21,23 +22,30 @@ class Order {
     }
   }
 
-  uint64_t id() const { return id_; }
+  std::uint64_t id() const { return id_; }
 
   Side side() const { return side_; }
 
-  int64_t price() const { return price_; }
+  std::int64_t price() const { return price_; }
 
-  int64_t original_qty() const { return original_qty_; }
+  std::int64_t original_qty() const { return original_qty_; }
 
-  int64_t remaining_qty() const { return remaining_qty_; }
+  std::int64_t remaining_qty() const { return remaining_qty_; }
 
-  int64_t time() const { return time_; }
+  std::int64_t time() const { return time_; }
+
+  void fill(std::int64_t qty) {
+    if (qty <= 0 || qty > remaining_qty_) {
+      throw std::invalid_argument{"invalid quantity"};
+    }
+    remaining_qty_ -= qty;
+  }
 
  private:
-  uint64_t id_;
+  std::uint64_t id_;
   Side side_;
-  int64_t price_;
-  int64_t original_qty_;
-  int64_t remaining_qty_;
-  int64_t time_;
+  std::int64_t price_;
+  std::int64_t original_qty_;
+  std::int64_t remaining_qty_;
+  std::int64_t time_;
 };
