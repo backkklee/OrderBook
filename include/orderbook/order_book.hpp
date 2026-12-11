@@ -24,15 +24,16 @@ struct Trade {
 class OrderBook {
  public:
   std::vector<Trade> add(Order o) {
-    Side side = o.side();
     std::uint64_t id = o.id();
+    if (id <= last_id_) {
+      throw std::invalid_argument{"invalid id"};
+    }
+
+    Side side = o.side();
     std::int64_t price = o.price();
     auto add_order = [&](auto& levels) {
       auto [slot, inserted] = ids_.try_emplace(id);
-      if (!inserted) {
-        throw std::invalid_argument{"duplicate order id"};
-      }
-
+      assert(inserted);
       try {
         auto& level = levels[price];
         level.push_back(std::move(o));
@@ -51,6 +52,7 @@ class OrderBook {
     } else {
       add_order(asks_);
     }
+    last_id_ = id;
     return {};
   }
 
@@ -101,6 +103,7 @@ class OrderBook {
   }
 
  private:
+  std::uint64_t last_id_ = 0;
   std::unordered_map<std::uint64_t, std::list<Order>::iterator> ids_;
   std::map<std::int64_t, std::list<Order>, std::greater<std::int64_t>> bids_;
   std::map<std::int64_t, std::list<Order>> asks_;
