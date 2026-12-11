@@ -32,7 +32,7 @@ class OrderBook {
     Side side = o.side();
     std::int64_t price = o.price();
     auto add_order = [&](auto& levels) {
-      auto [slot, inserted] = ids_.try_emplace(id);
+      [[maybe_unused]] auto [slot, inserted] = ids_.try_emplace(id);
       assert(inserted);
       try {
         auto& level = levels[price];
@@ -79,32 +79,41 @@ class OrderBook {
       return false;
     }
 
-    auto it = found->second;
-    auto erase_o = [](auto& levels, std::int64_t price, auto order_it) {
+    remove_order(found);
+
+    return true;
+  }
+
+ private:
+  using OrderList = std::list<Order>;
+  using IdMap = std::unordered_map<std::uint64_t, OrderList::iterator>;
+
+  void remove_order(IdMap::iterator ids_it) noexcept {
+    assert(ids_it != ids_.end());
+    auto it = ids_it->second;
+    Side side = it->side();
+    std::int64_t price = it->price();
+    auto remover = [&](auto& levels) {
       // Remove the order from the list
       auto level = levels.find(price);
       // Check if cant find level only when invariant broke
       assert(level != levels.end());
-      level->second.erase(order_it);
+      level->second.erase(it);
       // Remove the level if it is empty
       if (level->second.empty()) {
         levels.erase(level);
       }
     };
-
-    if (it->side() == Side::Buy) {
-      erase_o(bids_, it->price(), it);
+    if (side == Side::Buy) {
+      remover(bids_);
     } else {
-      erase_o(asks_, it->price(), it);
+      remover(asks_);
     }
-
-    ids_.erase(found);
-    return true;
+    ids_.erase(ids_it);
   }
 
- private:
   std::uint64_t last_id_ = 0;
-  std::unordered_map<std::uint64_t, std::list<Order>::iterator> ids_;
-  std::map<std::int64_t, std::list<Order>, std::greater<std::int64_t>> bids_;
-  std::map<std::int64_t, std::list<Order>> asks_;
+  IdMap ids_;
+  std::map<std::int64_t, OrderList, std::greater<std::int64_t>> bids_;
+  std::map<std::int64_t, OrderList> asks_;
 };
