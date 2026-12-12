@@ -32,3 +32,20 @@
 - Concepts covered: value categories, `std::move` is a cast, sink parameters, use-after-move, iterator invalidation (list vs vector), `find` vs `operator[]`, `?:` needs one type, generic lambdas, lambda return type deduction, strong exception guarantee, ASan limits
 - Design doc: `docs/DESIGN.md` entries 1–16 and 18–20 filled as NOTES (Claude's summary of discussions); rewrite in own words pending
 - Next 3 tasks: commit cancel; exception-safe `add` + `assert` in `cancel`; matching (design entry 17 first, then tests)
+
+## 2026-12-13
+- Tests: 48 passing / 48 total (clean build, no warnings, ASan+UBSan on; 10 `Order` + 38 `OrderBook`)
+- Done:
+  - Thu `cancel(id)`: hash map id → list iterator, unknown id → `false`, `noexcept` (b0957fb)
+  - strong exception guarantee in `add` (`try_emplace` + rollback), `assert` on the invariant in `cancel` (450dce5)
+  - Fri matching: `Order::fill` (8b6a171); strictly increasing ids via `last_id_` (edce7f5); private `remove_order` helper shared by `cancel` and matching (fab717c); price-time matching with partial fills, multi-level sweeps, `Trade` records, one loop for both sides via `key_comp` (9093e60). Tests were written first and committed red (fc82ee8)
+  - DESIGN.md: entries 17 (matching) and 21 (exception safety) REVIEWED in own words; entry 22 (order ids) added; entry 15 superseded
+- Behind:
+  - the weekly plan's Thu/Fri items landed on 13 Dec, about 7–9 days late
+  - Sat items: pushed to GitHub (13 Dec). Refactor (`namespace orderbook`) and README update not started
+  - milestone 1 still lacks `modify`
+  - 2026-12-18 checkpoint (core book + ITCH replay) is 5 days away with ITCH not started: very likely missed
+- Reading: chapter 12+ (Tour of C++ nearly finished)
+- Blockers: stuck on concepts. Matching, exception safety and iterator lifetimes took several review rounds
+- Concepts covered: strong vs basic guarantee, reserve/commit/rollback, `try_emplace`, structured bindings, `[[maybe_unused]]`, `noexcept`, `assert` vs throw, dangling iterators after `erase`, abbreviated function templates, `using` type aliases, `key_comp`, aggregates + defaulted `operator==`, C++20 parenthesised aggregate init (`emplace_back`), `ASSERT_` vs `EXPECT_`, stale ctest binary after a failed build
+- Next 3 tasks: README update + `namespace orderbook`; `modify` (design entry first: is it cancel + add, losing time priority, or an in-place quantity reduction that keeps it?); replan the 18 Dec checkpoint and start the ITCH 5.0 parser (message framing and Add/Delete/Execute messages first)
