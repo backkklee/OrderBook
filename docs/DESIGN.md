@@ -31,12 +31,12 @@ Code: <file:line or function>     Tests: <test names that rely on it>
 
 ## Book invariants (must be true after every public call)
 
-1. Every resting `Order` has `price > 0` and `remaining_qty > 0` (enforced by `Order`'s constructor; `fill()` on Friday).
+1. Every resting `Order` has `price > 0` and `remaining_qty > 0` (the constructor checks both; `Order::fill` never takes remaining below 0, and matching removes an order the moment it reaches 0).
 2. No price level in `bids_` / `asks_` is empty: whoever removes the last order at a price erases the level.
 3. Every resting order has exactly one entry in `ids_`, and every entry in `ids_` points at a resting order.
-4. Order ids in the book are unique.
+4. Order ids are strictly increasing in arrival order, so an id is never reused, even after a cancel or a full fill (entry 22).
 5. Within a level, list order = arrival order (time priority).
-6. Until matching exists, the book may be crossed (best bid ≥ best ask). After matching: never.
+6. The book is never crossed: whenever both sides are non-empty, best bid < best ask. Matching guarantees it, because an order that would cross trades first.
 
 Every function that changes the book must keep all of these. Every function that reads the book may rely on them.
 
@@ -160,7 +160,7 @@ Code: `class Order`     Tests: `ValidOrderStoresFields`
 **Why.**
 - Public fields would let `o.price_ = -5;` bypass all validation.
 - Getters are `const` so they can be called through `const Order&`.
-- Quantity *will* change (fills), so it gets a controlled operation (`fill(qty)`, Friday) that enforces the rule, not a setter.
+- Quantity *will* change (fills), so it gets a controlled operation (`fill(qty)`) that enforces the rule, not a setter.
 
 | Alternative | Why not here | When it would win |
 |---|---|---|
@@ -423,8 +423,8 @@ int main() {
 **Read:** Tour ch. 4.6 (copy and move); cppreference "std::move", "Move constructors", "Value categories".
 
 ### 15. Crossing orders before matching exists (temporary)
-Status: NOTES
-Code: `OrderBook::add`     Tests: `CrossingOrderRestsUntilMatching`, `DISABLED_FillOrder`
+Status: SUPERSEDED by entry 17 (matching landed in `9093e60`; both tests below were removed)
+Code: `OrderBook::add`     Tests: (removed) `CrossingOrderRestsUntilMatching`, `DISABLED_FillOrder`
 
 **Problem.** A buy at or above the best ask (or a sell at or below the best bid) should trade. Matching isn't built yet.
 **Choice.** Rest the order for now. The matching expectation is written as a `DISABLED_` test.
@@ -435,11 +435,11 @@ Code: `OrderBook::add`     Tests: `CrossingOrderRestsUntilMatching`, `DISABLED_F
 |---|---|---|
 | reject crossing orders | callers would need changing when matching lands | a "post-only" order type (real exchanges have these) |
 
-**Revisit.** Friday: remove the `DISABLED_` prefix; `CrossingOrderRestsUntilMatching` must then change to expect a trade.
+**Revisit.** Done: matching replaced this. Kept as a record of the tests-first step: a disabled test as a visible reminder.
 
 ### 16. Cancel by id: hash map id → location
 Status: NOTES
-Code: `ids_`, `OrderBook::cancel`, `OrderBook::add`     Tests: `Cancel*`, `AddDuplicateId`, `AddCanceledID`
+Code: `ids_`, `OrderBook::cancel`, `OrderBook::remove_order`     Tests: `Cancel*`, `CancelFullFillRestingOrder`, `CancelPartiallyFillRestingOrder`
 
 **Problem.** Find any order by id and remove it, both in O(1), without breaking the other invariants.
 **Choice.** `std::unordered_map<std::uint64_t, std::list<Order>::iterator> ids_`.
@@ -453,7 +453,8 @@ Code: `ids_`, `OrderBook::cancel`, `OrderBook::add`     Tests: `Cancel*`, `AddDu
   4. erase the level if it's now empty (invariant 2)
   5. erase the id entry by iterator
 - Unknown id → `return false`, not throw. On a real exchange this is routine: the order may have filled just before the cancel arrived. `[[nodiscard]]` stops callers ignoring the result.
-- Duplicate id on `add` → throw `std::invalid_argument`. Ignoring it would leave an order that can never be cancelled (the id map would point at a different order). Check **before** changing anything.
+- Duplicate id on `add` → throw `std::invalid_argument`. Ignoring it would leave an order that can never be cancelled (the id map would point at a different order). Check **before** changing anything. (Now part of the wider id rule, entry 22.)
+- Steps 2–5 live in one private helper, `remove_order(IdMap::iterator)`, shared by `cancel` and matching. It takes the `ids_` iterator, so `cancel` does one hash lookup, and erasing by iterator has no `end()` trap. It's `noexcept`.
 
 | Alternative | Why not here | When it would win |
 |---|---|---|
@@ -463,28 +464,79 @@ Code: `ids_`, `OrderBook::cancel`, `OrderBook::add`     Tests: `Cancel*`, `AddDu
 | also store the map iterator to the level | more state to keep in sync | milestone 3: saves the O(log L) level lookup. It's safe because a level is erased only when its last order is gone, and by then no id entry refers to it. |
 
 **Erase edge cases.** Last order in a level; the best level; the only order on a side; middle of a level; unknown id; cancel twice; reuse an id after cancel. All tested.
-**Exception safety of `add` (see entry 21).** If the id insert throws after the `push_back`, the order is orphaned. Fix pending.
+**Exception safety of `add` (see entry 21).** Fixed in `450dce5`: the id slot is reserved first with `try_emplace` and rolled back if the level push throws.
 **Interview answer.**
 
 ### 17. Matching: price-time priority, partial fills, sweeps
-Status: TODO (next)
-Code:     Tests: `DISABLED_FillOrder`
+Status: REVIEWED
+Code: `OrderBook::add`, `OrderBook::match`, `Order::fill`     Tests: `EqualPriceMatch`, `NonCrossOrder`, `Fill*`, `FullFill*`, `StopLimit*`, `TimePriority*`, `PartiallyFill*`, `Cancel*Fill*`, `AddFilledID`, `OrderTest.*Fill*`
 
 **Problem.**
+An incoming order must trade against the opposite side before it rests: best price first, and within a price, the earliest order first (price-time priority). It may fill several resting orders across several price levels (a sweep).
+
 **Choice.**
-**Why.** <!-- Order of operations, when a level is erased, how remaining quantity changes, what a Trade records, trade price (resting order's price). -->
+`add` matches the incoming order immediately, then rests any leftover.
+1. **Validate first** (entry 22): reject an id ≤ the last accepted id. Nothing has changed yet. Then set `last_id_ = id` straight away, before anything can change.
+2. **Match loop.** Check for empty *before* reading `begin()`; `&&` short-circuits, so the price is never read on an empty map.
+   - incoming buy: `while (asks_ not empty && best ask <= incoming price)`
+   - incoming sell: `while (bids_ not empty && best bid >= incoming price)`
+   - implemented once for both sides as `while (!levels.empty() && !levels.key_comp()(incoming price, levels.begin()->first))`; see "One loop for both sides" below.
+3. **Each trade** is against the next-to-fill order (the front of the best level):
+   - quantity = `min(incoming remaining, resting remaining)`
+   - price = the **resting** order's price
+   - both orders' remaining quantity drops by that amount, via a new `Order::fill(qty)`
+4. **Resting order fully filled:** remove it through the shared remove helper (list, then `ids_`, then the level if empty), the same path `cancel` uses.
+5. **After the loop:**
+   - incoming fully filled → it never enters the book (nothing to erase).
+   - otherwise → the leftover rests at **its own** price, with its own arrival time, and is added to `ids_`.
+6. **Return** a `std::vector<Trade>`. `Trade` = buy id, sell id, price, quantity, time (the incoming order's time; the engine has no clock).
+
+**`Order::fill(qty)`:** `fill` is public, so a bad `qty` is bad input and it **throws** `std::invalid_argument` (entry 21, row 1). Bad means `qty > remaining` (it would break the invariant 0 ≤ remaining ≤ original) or `qty <= 0`. Both are tested (`OrderTest.OverfillThrows`, `ZeroFillThrows`, `NegativeFillThrows`), and so is "a throwing fill leaves the order unchanged". Matching always passes `min(...)`, so inside the engine this never fires.
+
+**Worked example (first test).** Asks: 2 @ 10, 2 @ 11. A buy for 5 @ 12 arrives.
+- trade 2 @ 10 → the ask at 10 is fully filled, so level 10 is erased
+- trade 2 @ 11 → the ask at 11 is fully filled, so level 11 is erased
+- `asks_` is empty, so the loop stops; the leftover 1 rests as a bid @ 12
+- result: 2 trades, `best_ask()` empty, `best_bid()` = 12
+
+**Why.**
+Match before resting the order, to keep invariant 6: if orders weren't matched as soon as they arrive, the book would show impossible best prices. Inside the match function, check that the levels aren't empty before reading them, and use `key_comp` to check for a crossing price: if the best price doesn't sort after the incoming price, a trade can happen. Each trade reduces both remaining quantities by the minimum of the incoming and the best order. The trade price is the resting order's price, because it was there first and showed that price. Every order has a unique id, and ids are never reused, so any `Trade` can be traced back to its orders.
 
 | Alternative | Why not here | When it would win |
 |---|---|---|
-| pro-rata matching | | |
-| match in a separate pass after `add` | | |
+| pro-rata matching | each trade must update every order at the level (O(level size) instead of O(1) at the front), and needs a rounding rule for leftover lots; above all, NASDAQ (the milestone 2 data) uses price-time, so the engine must follow the same rule | markets that want to reward size instead of speed, such as some interest-rate futures and some options markets. Side effect: traders post bigger orders than they really want, to win a larger share of each fill |
+| match in a separate pass after `add` | orders would sit in the book unmatched, so it would show impossible (crossed) best prices between passes | auctions (the open and close): collect orders without matching, then run one matching pass at a single price |
 
-**Edge cases to cover.** partial fill / exact fill / multi-level sweep / incoming larger than the whole side / same-price time priority / cancel a partly filled order.
-**Rules carried over from cancel:**
-1. A fully filled order must leave `ids_` too (invariant 3). Put "remove an order" in **one private helper** used by both `cancel` and matching.
-2. Erasing while iterating: `list.erase(it)` invalidates `it`. Use the iterator `erase` returns.
-3. Erase a level when its last order fills (invariant 2).
+**One loop for both sides (implementation choice).** The two maps have different types and opposite orderings. Options:
+
+| Option | Trade-off |
+|---|---|
+| `if`/`switch` on side with two copies of the loop | clearest at first, but every fix must be made twice |
+| one generic loop + a per-side `crosses(best)` lambda | explicit and easy to explain; one extra lambda per call site |
+| **one generic loop + `levels.key_comp()`** (chosen) | the map's own comparator answers "is the incoming price ahead of the best?", so stop when `comp(incoming, best)` is true. No extra code, and it can't disagree with how the map is sorted. Be ready to explain the table below. |
+
+| Map | Comparator | Incoming | Best | `comp(incoming, best)` | Stop? |
+|---|---|---|---|---|---|
+| asks | `less` | buy @ 12 | 10 | false | no, trade |
+| asks | `less` | buy @ 9 | 10 | true | yes |
+| bids | `greater` | sell @ 9 | 10 | false | no, trade |
+| bids | `greater` | sell @ 11 | 10 | true | yes |
+
+`best = levels.begin()->first` works for both maps because each is sorted best-first. The only side-specific steps are which map to pass (the opposite side) and the `buy_id`/`sell_id` order in the `Trade`.
+
+**Edge cases (all tested).** Partial fill of incoming / of resting; exact fill; multi-level sweep that stops on price (`StopLimit*`) and one that empties the side; equal price trades, one tick apart doesn't; same-price time priority; cancel after a full fill (`false`) and after a partial fill; reuse of a fully filled id.
+**Rules carried over from cancel (how they were applied):**
+1. A fully filled order must leave `ids_` too (invariant 3). Matching calls the same private `remove_order` as `cancel`.
+2. `remove_order` may erase the whole best level, so the loop never holds a level iterator across iterations. It re-reads `levels.begin()` in the loop condition, and reads the resting order's id *before* removing it.
+3. Erase a level when its last order fills (invariant 2). Handled inside `remove_order`.
+
+**Revisit.**
+- Milestone 3: `std::map` + `std::list` were chosen for correctness (rule 2). Measure before replacing them.
+- Trade reporting: returning a vector loses trades if `emplace_back` throws mid-match (entry 21). A callback or output queue would publish each trade as it happens.
+- Order types: market orders, IOC (cancel the leftover instead of resting it) and post-only (reject if it would cross) all reuse this loop with a different "after the loop" step.
+
 **Interview answer.**
+Matching follows price-time priority: an incoming order is matched against the best price on the opposite side, and at that price, the oldest order first. The incoming order is matched before it rests, so the book is never crossed; a crossed book would show impossible best prices. Matching stops when the opposite side is empty or its best price no longer crosses the incoming price. Each trade's size is the minimum of the two remaining quantities, so no order is overfilled. The price is the resting order's price, because it was there first and showed that price. A filled resting order leaves the book through `remove_order`, the same path as `cancel`, and a fully filled incoming order never rests. One thing I'd improve: `add` returns the trades in a vector, so if it fails mid-match, trades that already happened could be lost; I'd publish each trade as it happens through a callback instead.
 
 ---
 
@@ -542,20 +594,64 @@ Code: `CMakeLists.txt`
 
 ### 21. Exception safety and invariant checks
 Status: REVIEWED
-Code: `OrderBook::add`, `OrderBook::cancel`
+Code: `OrderBook::add`, `OrderBook::cancel`, `OrderBook::remove_order`
 
 **Three kinds of failure, three responses:**
 
 | Kind | Example | Response |
 |---|---|---|
-| bad input from outside | duplicate id, price ≤ 0, unknown id | detect and report: throw, or return `false` |
+| bad input from outside | id ≤ last accepted id (entry 22), price ≤ 0, `fill` overfill, unknown id | detect and report: throw, or return `false` |
 | a bug inside the engine (broken invariant) | level missing in `cancel`; stale iterator in `ids_` | **don't "handle"**: the state is already corrupt. Prevent by design, catch early with `assert` and tests |
 | resource failure | `std::bad_alloc` when a container grows | exception-safety guarantees |
 
 **Exception-safety guarantees:**
 - **nothrow:** never throws (`list::erase`, `map::erase(it)`, `unordered_map::erase(it)`). `cancel` can be `noexcept`.
-- **strong:** if it throws, nothing changed. The target for `add`.
-- **basic:** if it throws, invariants still hold, but the state may have changed.
+- **strong:** if it throws, nothing changed. `add` gives this **only** for rejected input (a bad id throws before anything changes), and the resting step on its own still rolls back.
+- **basic:** if it throws, invariants still hold, but the state may have changed. Now that `add` matches, this is what `add` gives overall: trades may already have happened when resting the leftover throws. Normal for a matching engine.
+
+**Revisit.** If `trades.emplace_back` throws `bad_alloc` mid-match, the fills have happened but the caller never receives the `Trade`s. Real engines publish each trade as it happens (a callback or an output queue) instead of returning a vector at the end. Out of scope for milestone 1.
 
 **Interview answer.**
-There are 3 kinds of failure that can occur in the code. First is the bad input from outside: duplicate id,  non-positive price which will throw and unknown id will return false. Second is the  broken invariant such as missing a level in bids or asks, a stale iterator in ids. I use assert instead of handling level missing because if the it occur, the order book is corrupted, which result in many other underlying problems - which is worse than stopping. I prevent it by erasing the levels once they empty or delete any id iterator that its order is erased. The assert is compiled out under NDEBUG so its a debug-time safety net, on release build I rely on prevention and testing. Last one is resource failure, I use try catch to ensure strong guarantee if there is any failure during push_back process or adding a new level to the book. If there is, the orderbook is rolled back by removing the level if it is empty and remove the id from the ids map then rethrow. Every steps that can throw is processed first then the non-throw function. Also the cancel function can't throw so it is marked noexcept.
+There are 3 kinds of failure that can occur in the code. First is bad input from outside: an id that is not greater than the last one, or a non-positive price, throws; an unknown id in `cancel` returns false. Rejected input throws before anything changes (strong guarantee). Second is a broken invariant, such as a missing level in the bids or asks, or a stale iterator in `ids_`. I assert on a missing level instead of handling it, because if it occurs, the order book is already corrupted, and continuing would cause more problems, which is worse than stopping. I prevent it by erasing a level as soon as it's empty and erasing an order's `ids_` entry whenever the order is erased. The assert is compiled out under `NDEBUG`, so it's a debug-time safety net; in a release build I rely on prevention and testing. Last is resource failure, where `add` gives the basic guarantee: once matching has happened, a failure while resting the leftover leaves the trades in place, but the rollback keeps the invariants. `last_id_` is set before matching, so a half-finished add can't leave a reusable id. Steps that can throw run first; nothrow steps run last. Finally, `cancel` can't throw, so it is marked `noexcept`.
+
+### 22. Order ids: caller-supplied, strictly increasing
+Status: NOTES
+Code: `OrderBook::add`, `last_id_`     Tests: `AddDuplicateId`, `AddCanceledID`, `AddUsedID`, `AddZeroID`, `AddFilledID`
+
+**Problem.** Every order needs an id that `cancel` and `Trade` can refer to. Should an id be reusable once its order has left the book (cancelled or fully filled)? An order that fully fills on arrival never enters `ids_`, so `ids_` alone can't answer that.
+
+**Choice.** The caller supplies the id. `add` rejects any id ≤ the last accepted id (`std::invalid_argument`). The book stores one `std::uint64_t last_id_`, starting at 0, so id 0 is always rejected.
+
+**Why.**
+- O(1) time and O(1) memory: one integer, no matter how many orders arrive during the day.
+- It also rejects reuse after a cancel or a full fill, which `ids_` can't detect.
+- It keeps the `add(Order)` API, so existing tests barely change.
+- ITCH replay (milestone 2) refers to orders by the exchange's own order reference number, so caller-supplied ids plug straight in.
+- It's deterministic: the same input sequence gives the same ids.
+
+| Alternative | Why not here | When it would win |
+|---|---|---|
+| (a) engine assigns ids (`add` returns the new id) | ITCH replay would need an extra map from ITCH ids to engine ids; every test changes | the engine *is* the exchange and ids come from nowhere else (a real venue's matching engine) |
+| `unordered_set` of every id ever used | memory grows all day; one more hash lookup per add | ids are unique but **not** ordered (for example, several gateways each with their own id range) |
+| check `ids_` only (the old behaviour) | allows reuse after a cancel or fill, so a late cancel from a client could hit a *new* order with the same id | ids are guaranteed unique upstream and reuse is impossible |
+
+**Consequences (all done in `edce7f5` and `9093e60`):**
+- **Code:**
+  - Add `std::uint64_t last_id_ = 0;`.
+  - In `add`, the first check becomes `if (o.id() <= last_id_) throw ...`.
+  - The `try_emplace` "not inserted" branch can't happen any more: an increasing id is never already in `ids_`. That makes it a **bug**, not bad input, so turn it into an `assert` (entry 21, row 2).
+  - Set `last_id_ = id` before matching to ensure that it captures the incoming order id even matching throws, which ensure basic guarantee.
+  - Update `last_id_` even when the incoming order fully fills and never rests.
+- **Tests:**
+  - `AddDuplicateId` still throws (same id) ✅.
+  - `AddCanceledID`: flip it to `EXPECT_THROW`, and keep the "book unchanged" checks.
+  - New tests: lower id after higher → throws; id 0 → throws; a fully filled id can't be reused.
+  - Dropped: "a throwing `add` doesn't consume the id". With matching, an accepted id is used up even if `add` fails later (see the `last_id_` bullet above).
+  - All other tests already use increasing ids.
+- **Entry 21:** the bad-input example changes from "duplicate id" to "id ≤ last accepted id" (done).
+
+**Revisit.**
+- When writing the ITCH parser, check the spec. If order reference numbers are only *unique* per day and not increasing, switch to the `unordered_set` alternative.
+- ITCH "order replace" messages assign a new reference number to an existing order.
+
+**Interview answer.**
