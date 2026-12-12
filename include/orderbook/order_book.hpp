@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <functional>
@@ -24,13 +25,26 @@ struct Trade {
 class OrderBook {
  public:
   std::vector<Trade> add(Order o) {
+    std::vector<Trade> trades;
     std::uint64_t id = o.id();
     if (id <= last_id_) {
       throw std::invalid_argument{"invalid id"};
     }
 
+    last_id_ = id;
     Side side = o.side();
     std::int64_t price = o.price();
+
+    if (side == Side::Buy) {
+      trades = match(asks_, o);
+    } else {
+      trades = match(bids_, o);
+    }
+
+    if (o.remaining_qty() == 0) {
+      return trades;
+    }
+
     auto add_order = [&](auto& levels) {
       [[maybe_unused]] auto [slot, inserted] = ids_.try_emplace(id);
       assert(inserted);
@@ -52,8 +66,7 @@ class OrderBook {
     } else {
       add_order(asks_);
     }
-    last_id_ = id;
-    return {};
+    return trades;
   }
 
   std::optional<std::int64_t> best_bid() const {
@@ -87,6 +100,33 @@ class OrderBook {
  private:
   using OrderList = std::list<Order>;
   using IdMap = std::unordered_map<std::uint64_t, OrderList::iterator>;
+
+  std::vector<Trade> match(auto& levels, Order& o) {
+    std::vector<Trade> trades;
+    auto comp = levels.key_comp();
+    // stop once the incoming price sorts ahead of the best price (best is worse)
+    while (!levels.empty() && !comp(o.price(), levels.begin()->first)) {
+      Order& fill_order = levels.begin()->second.front();
+      std::int64_t filled = std::min(o.remaining_qty(), fill_order.remaining_qty());
+      // Different for buy and sell side.
+      if (o.side() == Side::Buy) {
+        trades.emplace_back(o.id(), fill_order.id(), fill_order.price(), filled, o.time());
+      } else {
+        trades.emplace_back(fill_order.id(), o.id(), fill_order.price(), filled, o.time());
+      }
+      fill_order.fill(filled);
+      o.fill(filled);
+      // Empty fill_order
+      if (fill_order.remaining_qty() == 0) {
+        remove_order(ids_.find(fill_order.id()));
+      }
+      // Empty incoming order
+      if (o.remaining_qty() == 0) {
+        break;
+      }
+    }
+    return trades;
+  }
 
   void remove_order(IdMap::iterator ids_it) noexcept {
     assert(ids_it != ids_.end());
