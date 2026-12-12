@@ -1,6 +1,9 @@
 #pragma once
 #include <cstdint>
 #include <stdexcept>
+
+namespace orderbook {
+
 enum class Side { Buy, Sell };
 
 class Order {
@@ -49,3 +52,5 @@ class Order {
   std::int64_t remaining_qty_;
   std::int64_t time_;
 };
+
+}  // namespace orderbook

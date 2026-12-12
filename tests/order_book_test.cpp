@@ -1,6 +1,8 @@
 #include "orderbook/order_book.hpp"
 #include <gtest/gtest.h>
 
+using namespace orderbook;
+
 TEST(OrderBookTest, NoBestBidBestAsk) {
   OrderBook ob;
   EXPECT_FALSE(ob.best_bid().has_value());

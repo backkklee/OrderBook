@@ -12,6 +12,8 @@
 #include <vector>
 #include "order.hpp"
 
+namespace orderbook {
+
 struct Trade {
   std::uint64_t buy_id;
   std::uint64_t sell_id;
@@ -157,3 +159,5 @@ class OrderBook {
   std::map<std::int64_t, OrderList, std::greater<std::int64_t>> bids_;
   std::map<std::int64_t, OrderList> asks_;
 };
+
+}  // namespace orderbook
