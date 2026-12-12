@@ -16,14 +16,10 @@ target_link_options(
     INTERFACE -fsanitize=address,undefined
 )
 
-add_library(orderbook src/orderbook.cpp)
+add_library(orderbook INTERFACE)
 target_include_directories(
     orderbook
-    PUBLIC include
-)
-target_link_libraries(
-    orderbook
-    PRIVATE orderbook_options
+    INTERFACE include
 )
 
 include(FetchContent)
