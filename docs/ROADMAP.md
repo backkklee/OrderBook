@@ -26,3 +26,11 @@ Full plan lives in the "Internship Roadmap 2027" Claude Doc; this file is the co
 - [x] Thu: `cancel(id)` via hash map from id to list iterator; tests
 - [x] Fri: matching: price-time priority, partial fills, multi-level sweeps, `Trade` records
 - [ ] Sat: refactor, README skeleton, push to GitHub. Sun: rest
+
+## This week (14 – 20 Dec 2026): finish milestone 1, then milestone 2 (ITCH replay)
+Goal for the 18 Dec checkpoint: **replay one real ITCH day for 1–3 symbols and rebuild their books, with tests.** Optimisation and more symbols can wait.
+- [ ] Tue 15: `reduce` + `replace` (DESIGN entry 23): decide the two open points, write tests, implement
+- [ ] Wed 16: ITCH design (DESIGN entry 24); download one sample day and the ITCH 5.0 spec; parser tests from hand-built byte buffers (big-endian ints, length framing, Add/Delete)
+- [ ] Thu 17: parser for the messages a book needs; per-symbol books; `src/` and a replay executable
+- [ ] Fri 18: run on the real file for 1–3 symbols; sanity checks; README section; `/progress`
+- [ ] Sat–Sun: buffer for slips. If on time: more symbols, and time the replay (a baseline for milestone 3)

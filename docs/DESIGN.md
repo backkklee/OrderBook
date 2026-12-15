@@ -655,3 +655,85 @@ Code: `OrderBook::add`, `last_id_`     Tests: `AddDuplicateId`, `AddCanceledID`,
 - ITCH "order replace" messages assign a new reference number to an existing order.
 
 **Interview answer.**
+
+### 23. Modify an order
+Status: DRAFT
+Code: `OrderBook::reduce`, `OrderBook::replace`, `OrderBook::remaining_qty`     Tests: `ReduceTest.*`, `ReplaceTest.*`
+
+**Problem.** A trader wants to change a resting order without managing a cancel and a new add themselves.
+
+**Questions to decide (each answer becomes a test):**
+1. **What can change?** Quantity, price, or both? Can the side change?
+Quantity and price can change, the side is not reasonable to be changed.
+2. **Time priority.** Which changes keep the order's place in the queue, and which send it to the back? Think about fairness: if raising the quantity kept priority, what could a trader exploit?
+Reduce will keep the order, while other changes will send it to the back. Otherwise, every trader can change their quantity so that they have less risk or increase the volume so other traders can't match.
+3. **Quantity meaning.** Is the new quantity the new *remaining* quantity or the new *original* quantity? What if the order is partly filled and the new quantity is ≤ what has already filled?
+The new quantity is the new remaining quantity.
+4. **Price change that crosses.** If the new price crosses the opposite side, does it trade immediately? Then what should `modify` return?
+Trade immediately, and modify return vector of trades.
+5. **Ids.** Does the modified order keep its id? Your id rule (entry 22) rejects ids ≤ `last_id_`, so "cancel + `add` with the same id" would throw. Options: an internal path that skips the check, or the modified order gets a **new** id. Hint: look at what ITCH does. Its "Order Cancel" message reduces shares in place, and its "Order Replace" message gives the order a new reference number.
+Modified order gets new id.
+6. **Time input.** When the order loses priority, whose time does it get? (Rule 4: time is passed in.)
+The time that the caller for modify.
+7. **Failure cases.** Unknown id, a new quantity ≤ 0, no actual change. Throw or return `false`? (Entry 21.)
+Throw for unknown id and new quantity <= 0, most changes are throw by other functions, so ensure to try catch then rethrow.
+8. **Exception safety.** If the price-change path is "remove, then re-add", what happens if the re-add throws?
+Check the new order before removing the old one. If it throws because of bad_alloc the gurantee is basic.
+
+**Choice.** Two operations instead of one `modify`, matching ITCH's two messages:
+- **`reduce(id, qty)`**: lowers the quantity **in place**. The order keeps its id, price and place in the queue. It can only lower the quantity; anything else is a `replace`.
+- **`replace(old_id, new Order)`**: for every other change (price, a larger quantity, or both). The new order must be on the **same side** as the old one; changing side throws `std::invalid_argument`, because a buy turned into a sell is a different order, not a modification (`ReplaceOrderWrongSide`). The new order has a **new id** (it must pass the `last_id_` rule) and the time the caller passes in, so it goes to the **back of the queue**. Its quantity is the new **remaining** quantity. If its price crosses, it **matches immediately**, so `replace` returns the `std::vector<Trade>` from `add`.
+- **Order of steps in `replace`:**
+  1. validate everything first: the old id exists, the new order is on the same side, the new `Order` is valid (its constructor throws), and the new id > `last_id_`
+  2. `add` the new order (may trade)
+  3. remove the old order with `remove_order` (`noexcept`, so it can't fail after step 2). **Look the old id up again first:** `add` inserts into `ids_`, and if that insert makes the `unordered_map` rehash, *every* `ids_` iterator from step 1 is invalidated (references stay valid; `std::map` and `std::list` iterators are never invalidated by an insert). Matching inside `add` can't remove the old order: it only touches the opposite side.
+- **Failures:** bad input throws and changes nothing (strong guarantee). `bad_alloc` while adding the new order gives the **basic** guarantee, the same as `add` (entry 21), and the old order is still resting because it's only removed in step 3.
+
+**Decided:**
+- **Unknown id → no-op, consistent with `cancel`.** `replace` returns `std::optional<std::vector<Trade>>`: `std::nullopt` for an unknown id, otherwise the trades (possibly empty). `reduce` returns `[[nodiscard]] bool` (`false` for an unknown id).
+- **`reduce(id, new_qty)` takes the new remaining quantity**, which is easier to validate:
+  - `new_qty < 0` → throw `std::invalid_argument`
+  - `new_qty >= remaining` → throw (that's not a reduction; use `replace`). Equal counts too: `reduce` reports "found" with `true` and "unknown id" with `false`, so a no-op would need a third answer. Throwing keeps `false` meaning exactly one thing.
+  - `new_qty == 0` → remove the order, exactly like `cancel`
+  - otherwise → lower the remaining quantity in place; it keeps its place in the queue
+- **Consequence for milestone 2:** ITCH sends the shares *removed*, so the replay handler must compute `remaining - removed`. It therefore needs to read an order's remaining quantity by id. Add a query for that, for example `std::optional<std::int64_t> remaining_qty(id) const`. It also lets tests check quantities directly, which closes the gap found in the matching tests.
+
+**Why.**
+- Reducing keeps priority because it doesn't hurt anyone queued behind: they get filled sooner, not later. Increasing the quantity or changing the price would let a trader keep a queue position they didn't earn, so those changes go to the back.
+- A replacement that crosses must trade at once to keep invariant 6 (the book is never crossed). Going through `add` reuses that logic instead of copying it.
+- Validating before removing means bad input can't make a trader's order disappear.
+- A new id on `replace` keeps the `last_id_` rule (entry 22) with no special case. Traceability comes from the trades (each records the ids at the time) and from an input log: the replace call itself links the old id to the new one, and replaying the log reproduces everything (rule 4). The book doesn't store old ids.
+
+| Alternative | Why not here | When it would win |
+|---|---|---|
+| `modify` = cancel + add (always loses priority) | punishes a reduce, which doesn't hurt others; also leaves a gap between the two calls where the order is in neither state | very simple venues, or when every change really does affect others |
+| in-place change for everything (always keeps priority) | lets traders raise size or move price while keeping a queue position they didn't earn | markets without time priority (pro-rata, entry 17), where there's no queue position to protect |
+| **separate `reduce` and `replace` (chosen)** | | the replay in milestone 2 maps ITCH's "Order Cancel" to `reduce` and "Order Replace" to `replace`, one call per message |
+| store old ids in the book for traceability | memory grows all day and matching never reads it (entry 22) | never inside the book; keep an input log or audit store outside it |
+
+**Interview answer.**
+
+### 24. Time never goes backwards
+Status: NOTES (decided: adopted)
+Code: `OrderBook::add` (and so `replace`, which calls `add`), `last_time_`     Tests: `AddTimeBackward`, `ReplaceOrderInvalidTime`; `NextFillSamePriceIsEarliest` times fixed
+
+**Problem.** Time is an input (rule 4), so nothing stops a caller passing a time earlier than one already seen. Trades would then carry times out of order, which makes tracing and audit confusing.
+
+**Choice.** The book keeps `std::int64_t last_time_`. `add` throws `std::invalid_argument` if `o.time() < last_time_`, and sets `last_time_` once the order is accepted (the same timing as `last_id_`). **Equal times are allowed** (`>=`, not `>`): many events can share one timestamp, even at nanosecond resolution.
+
+**Why.**
+- Queue priority doesn't depend on this: it comes from list order (arrival order). The rule protects the **meaning of the timestamps**: trade times never go backwards, and a backwards time reveals an upstream bug (an out-of-order feed) immediately instead of letting it through silently.
+- It costs one integer comparison, the same as the `last_id_` check. **No lock is needed:** the engine is single-threaded by design (milestone 4 feeds it through an SPSC queue from one producer), so `last_time_` is only ever touched by the engine thread.
+- It belongs in `add`, not in `replace`, so there's one rule in one place. `replace` inherits it.
+
+| Alternative | Why not here | When it would win |
+|---|---|---|
+| no check (trust the caller) | an out-of-order input goes unnoticed and trade times become misleading | inputs already come from a sequencer that guarantees order, and you've measured that the check matters (it won't) |
+| check only in `replace` | two rules for the same data; `add` could still go backwards | never |
+| clamp a backwards time to `last_time_` | silently rewrites input: hides the bug instead of reporting it (entry 21) | display-only systems where order matters more than exactness |
+| a sequence number instead of time | an extra input field | when several sources are merged; real venues stamp a sequence number at the gateway |
+
+**Revisit.** Milestone 2: check that ITCH timestamps never decrease within the file (count violations, as with ids in entry 22).
+
+**Interview answer.**
+
