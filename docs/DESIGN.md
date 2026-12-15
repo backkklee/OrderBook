@@ -657,7 +657,7 @@ Code: `OrderBook::add`, `last_id_`     Tests: `AddDuplicateId`, `AddCanceledID`,
 **Interview answer.**
 
 ### 23. Modify an order
-Status: DRAFT
+Status: REVIEWED
 Code: `OrderBook::reduce`, `OrderBook::replace`, `OrderBook::remaining_qty`     Tests: `ReduceTest.*`, `ReplaceTest.*`
 
 **Problem.** A trader wants to change a resting order without managing a cancel and a new add themselves.
@@ -712,9 +712,10 @@ Check the new order before removing the old one. If it throws because of bad_all
 | store old ids in the book for traceability | memory grows all day and matching never reads it (entry 22) | never inside the book; keep an input log or audit store outside it |
 
 **Interview answer.**
+I split modification into two functions, `reduce` and `replace`. They map one-to-one onto ITCH's Order Cancel and Order Replace messages. A reduction doesn't hurt the other orders in the queue, so `reduce` happens in place and keeps the order's priority, while a replaced order goes to the back of the queue, for fairness. `reduce` lowers the order's remaining quantity in place. It returns false for an unknown id, and throws if the new quantity is negative or not smaller than the remaining quantity, because that should be a `replace` call. If the new quantity is 0, the order is removed from the book, so all the book's invariants are preserved. `reduce` gives the strong guarantee. `replace` can change both the quantity and the price, but the order goes to the back of the queue. It returns `nullopt` for an unknown id and throws if the new order is on the wrong side; any other invalid input in the new order throws inside `add`. The old order is erased from the book only after the new order has been added successfully, and `replace` returns the resulting trades. `replace` gives the basic guarantee, because `add` only gives the basic guarantee. Finally, I have to look up the old order's iterator again after `add`, because inserting into `ids_` may cause a rehash, which invalidates the old iterators.
 
 ### 24. Time never goes backwards
-Status: NOTES (decided: adopted)
+Status: REVIEWED
 Code: `OrderBook::add` (and so `replace`, which calls `add`), `last_time_`     Tests: `AddTimeBackward`, `ReplaceOrderInvalidTime`; `NextFillSamePriceIsEarliest` times fixed
 
 **Problem.** Time is an input (rule 4), so nothing stops a caller passing a time earlier than one already seen. Trades would then carry times out of order, which makes tracing and audit confusing.
@@ -736,4 +737,5 @@ Code: `OrderBook::add` (and so `replace`, which calls `add`), `last_time_`     T
 **Revisit.** Milestone 2: check that ITCH timestamps never decrease within the file (count violations, as with ids in entry 22).
 
 **Interview answer.**
+Time should never go backwards. Queue priority comes from arrival order, not from the time field, so the rule protects what the timestamps mean, not matching. Backwards times would give trades and orders false timestamps, which makes them impossible to trace. Many orders can arrive at the same time, so equal times are accepted. The check is in `add`, and `replace` inherits it. A violation throws, because clamping the time would hide the upstream bug, while throwing reports it. The check is a single comparison with no lock, because the engine runs on a single thread, so it costs almost nothing, even once I add concurrency around the engine later.
 
