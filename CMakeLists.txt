@@ -36,6 +36,8 @@ add_executable(
     orderbook_tests
     tests/order_test.cpp
     tests/order_book_test.cpp
+    tests/reduce_test.cpp
+    tests/replace_test.cpp
 )
 
 target_link_libraries(

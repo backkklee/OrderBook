@@ -23,17 +23,23 @@ struct Trade {
 
   bool operator==(const Trade&) const = default;
 };
+using TradeVector = std::vector<Trade>;
 
 class OrderBook {
  public:
-  std::vector<Trade> add(Order o) {
-    std::vector<Trade> trades;
+  TradeVector add(Order o) {
+    TradeVector trades;
     std::uint64_t id = o.id();
+    std::int64_t time = o.time();
     if (id <= last_id_) {
       throw std::invalid_argument{"invalid id"};
     }
+    if (time < last_time_) {
+      throw std::invalid_argument{"invalid time"};
+    }
 
     last_id_ = id;
+    last_time_ = time;
     Side side = o.side();
     std::int64_t price = o.price();
 
@@ -99,12 +105,67 @@ class OrderBook {
     return true;
   }
 
+  std::optional<std::int64_t> remaining_qty(std::uint64_t id) const noexcept {
+    auto found = ids_.find(id);
+
+    if (found == ids_.end()) {
+      return std::nullopt;
+    }
+
+    return found->second->remaining_qty();
+  }
+
+  [[nodiscard]] bool reduce(std::uint64_t id, std::int64_t new_qty) {
+    if (new_qty < 0) {
+      throw std::invalid_argument{"negative reduce quantity"};
+    }
+
+    auto found = ids_.find(id);
+
+    if (found == ids_.end()) {
+      return false;
+    }
+
+    std::int64_t remain_qty = found->second->remaining_qty();
+    if (new_qty >= remain_qty) {
+      throw std::invalid_argument{"over reduce quantity"};
+    }
+
+    if (new_qty == 0) {
+      remove_order(found);
+      return true;
+    }
+
+    found->second->fill(remain_qty - new_qty);
+
+    return true;
+  }
+
+  [[nodiscard]] std::optional<TradeVector> replace(std::uint64_t id, Order o) {
+    auto found = ids_.find(id);
+
+    if (found == ids_.end()) {
+      return std::nullopt;
+    }
+
+    auto order = found->second;
+
+    if (order->side() != o.side()) {
+      throw std::invalid_argument{"can't replace to different side"};
+    }
+    auto trades = add(std::move(o));
+    // Relook up incase add trigger rehashing for ids_ which makes found invalid
+    remove_order(ids_.find(id));
+
+    return trades;
+  }
+
  private:
   using OrderList = std::list<Order>;
   using IdMap = std::unordered_map<std::uint64_t, OrderList::iterator>;
 
-  std::vector<Trade> match(auto& levels, Order& o) {
-    std::vector<Trade> trades;
+  TradeVector match(auto& levels, Order& o) {
+    TradeVector trades;
     auto comp = levels.key_comp();
     // stop once the incoming price sorts ahead of the best price (best is worse)
     while (!levels.empty() && !comp(o.price(), levels.begin()->first)) {
@@ -155,6 +216,7 @@ class OrderBook {
   }
 
   std::uint64_t last_id_ = 0;
+  std::int64_t last_time_ = 0;
   IdMap ids_;
   std::map<std::int64_t, OrderList, std::greater<std::int64_t>> bids_;
   std::map<std::int64_t, OrderList> asks_;

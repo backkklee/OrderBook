@@ -55,8 +55,8 @@ TEST(OrderBookTest, NextFillSamePriceIsEarliest) {
   OrderBook ob;
   ob.add(Order{1, Side::Buy, 10, 1, 0});
   ob.add(Order{2, Side::Buy, 10, 1, 1});
-  ob.add(Order{3, Side::Sell, 11, 1, 0});
-  ob.add(Order{4, Side::Sell, 11, 1, 1});
+  ob.add(Order{3, Side::Sell, 11, 1, 2});
+  ob.add(Order{4, Side::Sell, 11, 1, 3});
 
   EXPECT_EQ(ob.best_bid(), 10);
   EXPECT_EQ(ob.best_ask(), 11);
@@ -226,6 +226,20 @@ TEST(OrderBookTest, AddFilledID) {
   EXPECT_FALSE(ob.next_to_fill(Side::Buy).has_value());
 
   EXPECT_THROW((ob.add(Order{11, Side::Sell, 11, 1, 1})), std::invalid_argument);
+  EXPECT_FALSE(ob.best_bid().has_value());
+  EXPECT_FALSE(ob.next_to_fill(Side::Buy).has_value());
+}
+
+TEST(OrderBookTest, AddTimeBackward) {
+  OrderBook ob;
+  ob.add(Order{1, Side::Buy, 10, 1, 5});
+  EXPECT_THROW((ob.add(Order{2, Side::Sell, 11, 1, 1})), std::invalid_argument);
+
+  EXPECT_EQ(ob.best_bid(), 10);
+  EXPECT_EQ(ob.next_to_fill(Side::Buy), 1u);
+  EXPECT_FALSE(ob.best_ask().has_value());
+
+  EXPECT_TRUE(ob.cancel(1));
   EXPECT_FALSE(ob.best_bid().has_value());
   EXPECT_FALSE(ob.next_to_fill(Side::Buy).has_value());
 }
