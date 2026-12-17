@@ -739,3 +739,86 @@ Code: `OrderBook::add` (and so `replace`, which calls `add`), `last_time_`     T
 **Interview answer.**
 Time should never go backwards. Queue priority comes from arrival order, not from the time field, so the rule protects what the timestamps mean, not matching. Backwards times would give trades and orders false timestamps, which makes them impossible to trace. Many orders can arrive at the same time, so equal times are accepted. The check is in `add`, and `replace` inherits it. A violation throws, because clamping the time would hide the upstream bug, while throwing reports it. The check is a single comparison with no lock, because the engine runs on a single thread, so it costs almost nothing, even once I add concurrency around the engine later.
 
+
+---
+
+## Part E: market data replay (milestone 2)
+
+### 25. ITCH 5.0 replay: parse the feed, rebuild the book
+Status: TODO (answer the questions before writing tests)
+Code:     Tests:
+
+**Problem.** Read one day of NASDAQ TotalView-ITCH 5.0 data and rebuild the order book for a few symbols, using the engine from milestone 1. The output must be checkable: we need evidence the rebuilt book is right, not just that the program finished.
+
+**Background (NOTES).** *Checked on 16 Dec 2026 by decoding the first 3M messages of the `01302019` sample day.* The framing, the header layout and these message lengths all match: `A` 36, `F` 40, `E` 31, `X` 23, `D` 19, `U` 35, `R` 39 bytes. Each message type always had the same length. The first `A` decodes to ref 9005, `S`, 600 shares, `ARGX`, price 1072600 ($107.26), at 04:00:00.0006. `C` didn't appear in that slice (its expected length is 36), so check its layout in the spec.
+- **Binary, big-endian** ("network byte order") integers. No text and no delimiters.
+- **Framing in the sample files:** each message is preceded by a **2-byte big-endian length**. The first byte of each message is its **type** (a letter).
+- **Common header:** type (1 byte), stock locate (2), tracking number (2), timestamp (**6 bytes**, nanoseconds since midnight).
+- **Prices** are 4-byte integers with **4 implied decimals** ($12.34 = 123400). That's integer ticks already (rule 1).
+- **Order reference numbers** are 8 bytes, unique within the day. **Stock** is 8 ASCII characters, padded with spaces on the right.
+- **Messages that change the book:**
+
+| Type | Name | Main fields (after the header) | Book call |
+|---|---|---|---|
+| `A` | Add Order | ref, side `B`/`S`, shares, stock, price | `add` |
+| `F` | Add Order with MPID | same as `A`, plus a 4-char attribution | `add` |
+| `E` | Order Executed | ref, executed shares, match number | `reduce` (remaining − executed) |
+| `C` | Order Executed With Price | as `E`, plus printable flag and execution price | `reduce` (as `E`) |
+| `X` | Order Cancel (partial) | ref, cancelled shares | `reduce` (remaining − cancelled) |
+| `D` | Order Delete | ref | `cancel` |
+| `U` | Order Replace | original ref, new ref, shares, price | `replace` |
+| `R` | Stock Directory | stock, plus many listing fields | map stock locate → symbol |
+
+- Everything else (system events, trading actions, trade messages for hidden orders, imbalance messages, …) doesn't change the displayed book and can be **skipped using its length**.
+
+**Questions to decide (each answer becomes a test or a check):**
+1. **Scope.** Which message types will you handle on day 1? Which do you skip, and how do you make sure a skipped message can't misalign the stream?
+Handle `A`, `F`, `E`, `C`, `X`, `D`, `U` and `R`, and skip everything else. Every message starts with a 2-byte length, so to skip a message I read the length and jump over that many bytes. The next read then starts exactly at the next message's length, so a skipped type can never misalign the stream.
+2. **Structure.** How do you separate *parsing bytes* from *applying messages to books*? Options: the parser returns message structs (a `std::variant` of message types, then `std::visit`, both C++17), the parser calls a handler interface (virtual functions), or one big `switch` that parses and applies in one place. Which one lets you test the parser **without a book** and the book **without a file**?
+The parser returns a `std::variant` of message structs, with one struct per message type that I handle, each holding that message's fields. A separate step then applies the message to the right book. This split makes both halves testable alone: a parser test compares the returned variant with the expected struct, with no book involved, and an apply test builds a message struct by hand and feeds it to a book, with no bytes or file involved.
+3. **Reading the file.** A day is several GB. Load it all into memory, stream it in chunks with `std::ifstream`, or memory-map it? Compressed (`.gz`): decompress once beforehand, or link zlib? What's the simplest thing that works for 18 Dec, and what would you change in milestone 3?
+Decompress the file once beforehand, so no run has to decompress it again. Then stream it in chunks with `std::ifstream`, which is also closer to how a live feed arrives. In milestone 3, once I can measure throughput, I'll try memory-mapping or bigger buffers.
+4. **Decoding big-endian integers.** How do you read a 2-, 4-, 6- or 8-byte big-endian number from a byte buffer **without undefined behaviour**? Why is `*reinterpret_cast<const std::uint32_t*>(p)` wrong (alignment, strict aliasing, byte order)? Look up `std::memcpy`, byte shifts, C++20 `std::endian` and C++23 `std::byteswap`. And how do you read a **6-byte** timestamp?
+Build the number with shifts, one byte at a time, from the first (most significant) byte to the last:
+```
+read_be(p, n):            // p points at std::uint8_t bytes
+    std::uint64_t value = 0
+    for i in 0 .. n-1:
+        value = (value << 8) | p[i]
+    return value
+```
+- Each byte is 8 bits, so `value` moves left by 8 before each new byte goes into the low bits.
+- One function reads 2-, 4-, 6- and 8-byte fields. There is no 48-bit type, so the 6-byte timestamp is `read_be(p, 6)` into a `std::uint64_t`, and the top 2 bytes stay 0.
+- The bytes must be `std::uint8_t` (unsigned, exactly 8 bits). A signed `char` would turn `0xe4` into −28, which sets every high bit of `value` when it's combined with `|`.
+
+`*reinterpret_cast<const std::uint32_t*>(p)` has three problems:
+1. **Byte order.** It uses the CPU's byte order. On a little-endian CPU (x86), the bytes come out reversed: `00 00 02 58` reads as 1,476,526,080 instead of 600.
+2. **Alignment (UB).** A `std::uint32_t` must start at an address divisible by 4, and fields in a message don't.
+3. **Strict aliasing (UB).** Reading `char` storage through a `std::uint32_t*` is undefined behaviour.
+
+Shifts avoid all three: they work on values, not memory, and they read one byte at a time.
+5. **Symbols.** One `OrderBook` per symbol. How do you find a symbol's stock locate code (the `R` message)? How do you ignore every other symbol cheaply? Which container maps locate → book?
+6. **Replace needs the side.** ITCH's `U` message has no side field: the new order keeps the original's side. Your `replace(old_id, Order)` needs a full `Order`, including the side. Where does the side come from: a book query (e.g. `side_of(id)`), or a different `replace` signature?
+7. **Executions as reductions.** `E`, `C` and `X` give shares **removed**, but `reduce` takes the **new** quantity. You'll compute `remaining − removed` with `remaining_qty`. What should happen if `remaining_qty` says the id is unknown?
+8. **Should `add` ever match during replay?** NASDAQ has already matched everything. An `A` message is what's left **resting**, and executions arrive separately as `E`/`C`. So during replay, `add` should return **no trades**. If it does return some, what does that tell you, and what do you do?
+9. **Your rules vs real data.** Entry 22 requires strictly increasing ids, and entry 24 requires non-decreasing time. Does real ITCH satisfy both, for the symbols you pick? **Measure it first** (count violations on the real file) before building on it. If ids aren't increasing, what's your fallback (entry 22's alternatives)?
+10. **Errors.** An unknown message type, a truncated final message, an execute for an unknown id. Which ones are fatal, and which are counted and skipped? (Entry 21: bad input vs bug.)
+11. **Proving it's right.** What checks will you run? For example: the book is never crossed after any message; zero unknown-id events for your symbols; adds return no trades; the totals add up (shares added − executed − cancelled = shares resting at the end); print the top of book at a few times and spot-check it.
+12. **Tests first.** Parser tests from **hand-built byte buffers** (one per message type, plus a truncated one); handler tests feeding message structs into a book; one small integration test on a slice of real data. **Never commit the data file.**
+13. **Layout.** `src/` comes back. Where do the parser, the handler and a `main()` for the replay tool live? How does `orderbook` change in CMake (INTERFACE → a normal library)?
+
+**Choice.**
+**Why.**
+
+| Alternative | Why not here | When it would win |
+|---|---|---|
+| `std::variant` messages + `std::visit` | | |
+| handler interface (virtual functions) | | |
+| one big `switch` that parses and applies | | |
+| load the whole file into memory | | |
+| stream with `std::ifstream` | | |
+| memory-map the file (`mmap`) | | |
+
+**Revisit.** Milestone 3: replay throughput (messages per second) is the first benchmark.
+
+**Interview answer.**
