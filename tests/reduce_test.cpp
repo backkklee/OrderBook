@@ -30,15 +30,15 @@ TEST(ReduceTest, ReducePreserveOrderSell) {
   EXPECT_TRUE(ob.reduce(2, 5));
 
   EXPECT_EQ(ob.remaining_qty(2), 5);
-  EXPECT_EQ(ob.next_to_fill(Side::Sell), 1);
+  EXPECT_EQ(ob.next_to_fill(Side::Sell), 1u);
 
   EXPECT_TRUE(ob.cancel(1));
 
-  EXPECT_EQ(ob.next_to_fill(Side::Sell), 2);
+  EXPECT_EQ(ob.next_to_fill(Side::Sell), 2u);
 
   EXPECT_TRUE(ob.cancel(2));
 
-  EXPECT_EQ(ob.next_to_fill(Side::Sell), 3);
+  EXPECT_EQ(ob.next_to_fill(Side::Sell), 3u);
 
   EXPECT_TRUE(ob.cancel(3));
 
@@ -54,15 +54,15 @@ TEST(ReduceTest, ReducePreserveOrderBuy) {
   EXPECT_TRUE(ob.reduce(2, 5));
 
   EXPECT_EQ(ob.remaining_qty(2), 5);
-  EXPECT_EQ(ob.next_to_fill(Side::Buy), 1);
+  EXPECT_EQ(ob.next_to_fill(Side::Buy), 1u);
 
   EXPECT_TRUE(ob.cancel(1));
 
-  EXPECT_EQ(ob.next_to_fill(Side::Buy), 2);
+  EXPECT_EQ(ob.next_to_fill(Side::Buy), 2u);
 
   EXPECT_TRUE(ob.cancel(2));
 
-  EXPECT_EQ(ob.next_to_fill(Side::Buy), 3);
+  EXPECT_EQ(ob.next_to_fill(Side::Buy), 3u);
 
   EXPECT_TRUE(ob.cancel(3));
 
@@ -85,7 +85,7 @@ TEST(ReduceTest, ReduceEqualRemaining) {
   ob.add(Order{1, Side::Sell, 12, 10, 1});
 
   EXPECT_THROW(static_cast<void>(ob.reduce(1, 10)), std::invalid_argument);
-  EXPECT_EQ(ob.next_to_fill(Side::Sell), 1);
+  EXPECT_EQ(ob.next_to_fill(Side::Sell), 1u);
   EXPECT_EQ(ob.remaining_qty(1), 10);
   EXPECT_TRUE(ob.cancel(1));
 }
@@ -98,7 +98,7 @@ TEST(ReduceTest, ReducePartlyFilledOrder) {
   EXPECT_TRUE(ob.reduce(1, 3));
   EXPECT_EQ(ob.remaining_qty(1), 3);
   EXPECT_THROW(static_cast<void>(ob.reduce(1, 6)), std::invalid_argument);
-  EXPECT_EQ(ob.next_to_fill(Side::Sell), 1);
+  EXPECT_EQ(ob.next_to_fill(Side::Sell), 1u);
   EXPECT_TRUE(ob.cancel(1));
 }
 
@@ -109,9 +109,9 @@ TEST(ReduceTest, ReduceFrontOrder) {
 
   EXPECT_TRUE(ob.reduce(1, 3));
   EXPECT_EQ(ob.remaining_qty(1), 3);
-  EXPECT_EQ(ob.next_to_fill(Side::Sell), 1);
+  EXPECT_EQ(ob.next_to_fill(Side::Sell), 1u);
   EXPECT_TRUE(ob.cancel(1));
-  EXPECT_EQ(ob.next_to_fill(Side::Sell), 2);
+  EXPECT_EQ(ob.next_to_fill(Side::Sell), 2u);
   EXPECT_TRUE(ob.cancel(2));
   EXPECT_FALSE(ob.next_to_fill(Side::Sell).has_value());
 }
@@ -124,7 +124,7 @@ TEST(ReduceTest, ReduceBeforeMatch) {
   ob.add(Order{2, Side::Buy, 12, 6, 2});
 
   EXPECT_FALSE(ob.next_to_fill(Side::Sell).has_value());
-  EXPECT_EQ(ob.next_to_fill(Side::Buy), 2);
+  EXPECT_EQ(ob.next_to_fill(Side::Buy), 2u);
   EXPECT_EQ(ob.remaining_qty(2), 3);
 }
 
@@ -134,7 +134,7 @@ TEST(ReduceTest, NegativeQuantityThrows) {
 
   EXPECT_THROW(static_cast<void>(ob.reduce(1, -1)), std::invalid_argument);
 
-  EXPECT_EQ(ob.next_to_fill(Side::Sell), 1);
+  EXPECT_EQ(ob.next_to_fill(Side::Sell), 1u);
   EXPECT_EQ(ob.remaining_qty(1), 10);
 }
 
@@ -144,7 +144,7 @@ TEST(ReduceTest, ReduceLargerThanRemaining) {
 
   EXPECT_THROW(static_cast<void>(ob.reduce(1, 12)), std::invalid_argument);
 
-  EXPECT_EQ(ob.next_to_fill(Side::Sell), 1);
+  EXPECT_EQ(ob.next_to_fill(Side::Sell), 1u);
   EXPECT_EQ(ob.remaining_qty(1), 10);
 }
 
@@ -154,6 +154,6 @@ TEST(ReduceTest, ReduceUnknownID) {
 
   EXPECT_FALSE(ob.reduce(2, 0));
 
-  EXPECT_EQ(ob.next_to_fill(Side::Sell), 1);
+  EXPECT_EQ(ob.next_to_fill(Side::Sell), 1u);
   EXPECT_EQ(ob.remaining_qty(1), 10);
 }
