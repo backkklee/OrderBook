@@ -16,10 +16,20 @@ target_link_options(
     INTERFACE -fsanitize=address,undefined
 )
 
-add_library(orderbook INTERFACE)
+# The engine is header-only (include/orderbook/*.hpp); the ITCH parser
+# lives in src/. PUBLIC: users of orderbook also get the include path.
+add_library(
+    orderbook
+    src/itch.cpp
+)
 target_include_directories(
     orderbook
-    INTERFACE include
+    PUBLIC include
+)
+# Warnings and sanitizers for the library's own .cpp files too.
+target_link_libraries(
+    orderbook
+    PRIVATE orderbook_options
 )
 
 include(FetchContent)
@@ -38,6 +48,7 @@ add_executable(
     tests/order_book_test.cpp
     tests/reduce_test.cpp
     tests/replace_test.cpp
+    tests/itch_test.cpp
 )
 
 target_link_libraries(

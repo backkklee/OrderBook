@@ -21,8 +21,8 @@ I'm a student building this project to learn C++ for trading-systems engineering
   `cmake -S . -B build -G Ninja && cmake --build build && ctest --test-dir build --output-on-failure`
 - Warnings (`-Wall -Wextra -Wpedantic -Wshadow`) and ASan + UBSan are on for tests via the `orderbook_options` target. Keep the build at zero warnings.
 - Layout:
-  - `include/orderbook/`: the engine, in `namespace orderbook`. It's header-only for now: `orderbook` is a CMake `INTERFACE` library.
-  - `src/`: comes back with the first non-template `.cpp` (expected: the ITCH parser, milestone 2). Then `orderbook` becomes a normal library again.
+  - `include/orderbook/`: public headers, in `namespace orderbook`. The engine (`order.hpp`, `order_book.hpp`) is header-only; `itch.hpp` declares the ITCH parser.
+  - `src/`: non-template code (from milestone 2: the ITCH parser, `itch.cpp`). `orderbook` is a normal CMake library built from these files, with `orderbook_options` applied.
   - `tests/`: GoogleTest. `bench/`: benchmarks (milestone 3).
 
 ## Design rules (enforce these in reviews)
