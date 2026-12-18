@@ -115,6 +115,16 @@ class OrderBook {
     return found->second->remaining_qty();
   }
 
+  std::optional<Side> side_of(std::uint64_t id) const noexcept {
+    auto found = ids_.find(id);
+
+    if (found == ids_.end()) {
+      return std::nullopt;
+    }
+
+    return found->second->side();
+  }
+
   [[nodiscard]] bool reduce(std::uint64_t id, std::int64_t new_qty) {
     if (new_qty < 0) {
       throw std::invalid_argument{"negative reduce quantity"};

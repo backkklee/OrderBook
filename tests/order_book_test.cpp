@@ -470,3 +470,48 @@ TEST(OrderBookTest, CancelPartiallyFillRestingOrder) {
   EXPECT_FALSE(ob.next_to_fill(Side::Sell).has_value());
   EXPECT_FALSE(ob.next_to_fill(Side::Buy).has_value());
 }
+
+TEST(OrderBookTest, RemainingQtyAfterFilled) {
+  OrderBook ob;
+  ob.add(Order{1, Side::Sell, 10, 10, 1});
+  ob.add(Order{2, Side::Buy, 12, 6, 2});
+
+  EXPECT_EQ(ob.remaining_qty(1), 4);
+}
+
+TEST(OrderBookTest, RemainingQtyUnknownId) {
+  OrderBook ob;
+  ob.add(Order{1, Side::Sell, 10, 10, 1});
+
+  EXPECT_FALSE(ob.remaining_qty(2).has_value());
+}
+
+TEST(OrderBookTest, SideOfSell) {
+  OrderBook ob;
+  ob.add(Order{1, Side::Sell, 10, 10, 1});
+
+  EXPECT_EQ(ob.side_of(1), Side::Sell);
+}
+
+TEST(OrderBookTest, SideOfBuy) {
+  OrderBook ob;
+  ob.add(Order{1, Side::Buy, 10, 10, 1});
+
+  EXPECT_EQ(ob.side_of(1), Side::Buy);
+}
+
+TEST(OrderBookTest, SideOfAfterCancel) {
+  OrderBook ob;
+  ob.add(Order{1, Side::Buy, 10, 10, 1});
+
+  EXPECT_TRUE(ob.cancel(1));
+
+  EXPECT_FALSE(ob.side_of(1).has_value());
+}
+
+TEST(OrderBookTest, SideOfUnknownId) {
+  OrderBook ob;
+  ob.add(Order{1, Side::Sell, 10, 10, 1});
+
+  EXPECT_FALSE(ob.side_of(2).has_value());
+}
