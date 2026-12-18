@@ -49,6 +49,7 @@ add_executable(
     tests/reduce_test.cpp
     tests/replace_test.cpp
     tests/itch_test.cpp
+    tests/parse_message_test.cpp
 )
 
 target_link_libraries(
