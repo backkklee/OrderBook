@@ -262,3 +262,55 @@ TEST(ParseMessage, ReplaceOrderWrongLength) {
   };
   EXPECT_THROW(parse_message(bytes.data(), 34), std::invalid_argument);
 }
+
+TEST(ParseMessage, StockDirectory) {
+  // Message #2 of the 01302019 sample day: the first Stock Directory ('R').
+  const std::vector<std::uint8_t> bytes{
+      0x52,                                            // [0]      type 'R'
+      0x00, 0x01,                                      // [1, 2]   locate = 1
+      0x00, 0x00,                                      // [3, 4]   tracking = 0
+      0x0a, 0x4a, 0x4c, 0xee, 0x55, 0x99,              // [5, 10]  timestamp = 11314234545561
+      0x41, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20,  // [11, 18] stock "A       "
+      0x4e,                                            // [19]     market category 'N'
+      0x20,                                            // [20]     financial status ' '
+      0x00, 0x00, 0x00, 0x64,                          // [21, 24] round lot size = 100
+      0x4e,                                            // [25]     round lots only 'N'
+      0x43,                                            // [26]     issue classification 'C'
+      0x5a, 0x20,                                      // [27, 28] issue sub-type "Z " (2 bytes)
+      0x50,                                            // [29]     authenticity 'P'
+      0x4e,                                            // [30]     short sale threshold 'N'
+      0x20,                                            // [31]     IPO flag ' '
+      0x31,                                            // [32]     LULD reference price tier '1'
+      0x4e,                                            // [33]     ETP flag 'N'
+      0x00, 0x00, 0x00, 0x00,                          // [34, 37] ETP leverage factor = 0
+      0x4e,                                            // [38]     inverse indicator 'N'
+  };
+  Message msg = parse_message(bytes.data(), 39);
+  ASSERT_TRUE(std::holds_alternative<StockDirectory>(msg));
+  EXPECT_EQ(std::get<StockDirectory>(msg), (StockDirectory{1, 0, 11314234545561, "A       "}));
+}
+
+TEST(ParseMessage, StockDirectoryWrongLength) {
+  // Message #2 of the 01302019 sample day: the first Stock Directory ('R').
+  const std::vector<std::uint8_t> bytes{
+      0x52,                                            // [0]      type 'R'
+      0x00, 0x01,                                      // [1, 2]   locate = 1
+      0x00, 0x00,                                      // [3, 4]   tracking = 0
+      0x0a, 0x4a, 0x4c, 0xee, 0x55, 0x99,              // [5, 10]  timestamp = 11314234545561
+      0x41, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20,  // [11, 18] stock "A       "
+      0x4e,                                            // [19]     market category 'N'
+      0x20,                                            // [20]     financial status ' '
+      0x00, 0x00, 0x00, 0x64,                          // [21, 24] round lot size = 100
+      0x4e,                                            // [25]     round lots only 'N'
+      0x43,                                            // [26]     issue classification 'C'
+      0x5a, 0x20,                                      // [27, 28] issue sub-type "Z " (2 bytes)
+      0x50,                                            // [29]     authenticity 'P'
+      0x4e,                                            // [30]     short sale threshold 'N'
+      0x20,                                            // [31]     IPO flag ' '
+      0x31,                                            // [32]     LULD reference price tier '1'
+      0x4e,                                            // [33]     ETP flag 'N'
+      0x00, 0x00, 0x00, 0x00,                          // [34, 37] ETP leverage factor = 0
+      0x4e,                                            // [38]     inverse indicator 'N'
+  };
+  EXPECT_THROW(parse_message(bytes.data(), 38), std::invalid_argument);
+}

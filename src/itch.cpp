@@ -5,6 +5,13 @@
 #include <string>
 #include <utility>
 
+namespace {
+std::string read_string(const std::uint8_t* p, int n) {
+  const char* s = reinterpret_cast<const char*>(p);
+  return std::string(s, n);
+}
+
+}  // namespace
 namespace orderbook {
 
 std::uint64_t read_be(const std::uint8_t* p, int n) {
@@ -41,8 +48,7 @@ Message parse_message(const std::uint8_t* p, int n) {
     }
     Side side = (p[19] == 'B') ? Side::Buy : Side::Sell;
     std::int64_t shares = static_cast<std::int64_t>(read_be(p + 20, 4));
-    const char* s = reinterpret_cast<const char*>(p + 24);
-    std::string stock(s, 8);
+    std::string stock = read_string(p + 24, 8);
     std::int64_t price = static_cast<std::int64_t>(read_be(p + 32, 4));
     return AddOrder{locate, tracking, time, id, side, shares, std::move(stock), price};
   };
@@ -95,6 +101,12 @@ Message parse_message(const std::uint8_t* p, int n) {
       std::int64_t shares = static_cast<std::int64_t>(read_be(p + 27, 4));
       std::int64_t price = static_cast<std::int64_t>(read_be(p + 31, 4));
       return ReplaceOrder{locate, tracking, time, id, new_id, shares, price};
+    }
+
+    case 'R': {
+      check_length(39);
+      std::string stock = read_string(p + 11, 8);
+      return StockDirectory{locate, tracking, time, std::move(stock)};
     }
 
     default:

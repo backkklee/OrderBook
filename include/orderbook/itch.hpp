@@ -74,8 +74,18 @@ struct ReplaceOrder {
   bool operator==(const ReplaceOrder&) const = default;
 };
 
+// Type R
+struct StockDirectory {
+  std::uint16_t locate;
+  std::uint16_t tracking;
+  std::int64_t time;
+  std::string stock;
+
+  bool operator==(const StockDirectory&) const = default;
+};
+
 using Message = std::variant<std::monostate, AddOrder, ExecuteOrder, ExecutePriceOrder, CancelOrder,
-                             DeleteOrder, ReplaceOrder>;
+                             DeleteOrder, ReplaceOrder, StockDirectory>;
 
 std::uint64_t read_be(const std::uint8_t* p, int n);
 Message parse_message(const std::uint8_t* p, int n);
