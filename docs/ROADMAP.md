@@ -4,12 +4,13 @@ Target: trading-systems / big tech software internships, applications July–Sep
 Full plan lives in the "Internship Roadmap 2027" Claude Doc; this file is the copy Claude Code can read.
 
 ## Checkpoints
-- [ ] 2026-12-04: A Tour of C++ finished; environment set up; order book core started
-- [ ] 2026-12-18: Project 1 core book and ITCH replay working, with tests
-- [ ] 2027-01-15: Project 1 benchmarked, optimised and multi-threaded; README published; resume updated
-- [ ] 2027-02-26: Project 2 ingest and serve working
-- [ ] 2027-04-30: Project 2 deployed and load-tested
-- [ ] 2027-06-30: Resume final, 6 mock interviews done, target-role spreadsheet ready
+Each checkpoint falls on a Sunday, the end of its week. Check progress with `/progress` on the Saturday before.
+- [ ] 2026-12-06: A Tour of C++ finished; environment set up; order book core started
+- [ ] 2026-12-20: Project 1 core book and ITCH replay working, with tests
+- [ ] 2027-01-17: Project 1 benchmarked, optimised and multi-threaded; README published; resume updated
+- [ ] 2027-02-28: Project 2 ingest and serve working
+- [ ] 2027-05-02: Project 2 deployed and load-tested
+- [ ] 2027-07-04: Resume final, 6 mock interviews done, target-role spreadsheet ready
 
 ## Project 1 milestones (this repo)
 1. Core book: add, cancel, modify, match with price-time priority; full unit tests
@@ -28,9 +29,10 @@ Full plan lives in the "Internship Roadmap 2027" Claude Doc; this file is the co
 - [ ] Sat: refactor, README skeleton, push to GitHub. Sun: rest
 
 ## This week (14 – 20 Dec 2026): finish milestone 1, then milestone 2 (ITCH replay)
-Goal for the 18 Dec checkpoint: **replay one real ITCH day for 1–3 symbols and rebuild their books, with tests.** Optimisation and more symbols can wait.
-- [ ] Tue 15: `reduce` + `replace` (DESIGN entry 23): decide the two open points, write tests, implement
-- [ ] Wed 16: ITCH design (DESIGN entry 24); download one sample day and the ITCH 5.0 spec; parser tests from hand-built byte buffers (big-endian ints, length framing, Add/Delete)
-- [ ] Thu 17: parser for the messages a book needs; per-symbol books; `src/` and a replay executable
-- [ ] Fri 18: run on the real file for 1–3 symbols; sanity checks; README section; `/progress`
-- [ ] Sat–Sun: buffer for slips. If on time: more symbols, and time the replay (a baseline for milestone 3)
+Goal for the 20 Dec checkpoint: **replay one real ITCH day for 1–3 symbols and rebuild their books, with tests.** Optimisation and more symbols can wait.
+- [x] Tue 15: `reduce` + `replace` (DESIGN entry 23), with tests
+- [x] Wed 16: ITCH design (DESIGN entry 25, Q1–Q4); sample day and spec downloaded; layout checked against real data
+- [x] Thu 17: `src/` back; `read_be` big-endian decoder with tests
+- [ ] Fri 18: `parse_message` for `A`/`F` (tests first), then `D`, `E`, `C`, `X`, `U`
+- [ ] Sat 19: file reader (length framing), per-symbol books via `R`, a replay executable; run it on the real file for 1–3 symbols. **End of day: `/progress` check**
+- [ ] Sun 20 (checkpoint): sanity checks (never crossed, no unknown ids, adds return no trades); README section; DESIGN entry 25 finished

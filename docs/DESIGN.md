@@ -750,7 +750,7 @@ Code:     Tests:
 
 **Problem.** Read one day of NASDAQ TotalView-ITCH 5.0 data and rebuild the order book for a few symbols, using the engine from milestone 1. The output must be checkable: we need evidence the rebuilt book is right, not just that the program finished.
 
-**Background (NOTES).** *Checked on 16 Dec 2026 by decoding the first 3M messages of the `01302019` sample day.* The framing, the header layout and these message lengths all match: `A` 36, `F` 40, `E` 31, `X` 23, `D` 19, `U` 35, `R` 39 bytes. Each message type always had the same length. The first `A` decodes to ref 9005, `S`, 600 shares, `ARGX`, price 1072600 ($107.26), at 04:00:00.0006. `C` didn't appear in that slice (its expected length is 36), so check its layout in the spec.
+**Background (NOTES).** *Checked on 16 Dec 2026 by decoding the first 3M messages of the `01302019` sample day.* The framing, the header layout and these message lengths all match: `A` 36, `F` 40, `E` 31, `X` 23, `D` 19, `U` 35, `R` 39 bytes. Each message type always had the same length. The first `A` decodes to ref 9005, `S`, 600 shares, `ARGX`, price 1072600 ($107.26), at 04:00:00.0006. `C` first appears at message 6,652,956 (08:43). It's 36 bytes, with printable `N` and price 710500 ($71.05), so its layout matches too.
 - **Binary, big-endian** ("network byte order") integers. No text and no delimiters.
 - **Framing in the sample files:** each message is preceded by a **2-byte big-endian length**. The first byte of each message is its **type** (a letter).
 - **Common header:** type (1 byte), stock locate (2), tracking number (2), timestamp (**6 bytes**, nanoseconds since midnight).
@@ -807,7 +807,28 @@ Shifts avoid all three: they work on values, not memory, and they read one byte 
 12. **Tests first.** Parser tests from **hand-built byte buffers** (one per message type, plus a truncated one); handler tests feeding message structs into a book; one small integration test on a slice of real data. **Never commit the data file.**
 13. **Layout.** `src/` comes back. Where do the parser, the handler and a `main()` for the replay tool live? How does `orderbook` change in CMake (INTERFACE → a normal library)?
 
+**`AddOrder` fields.** `A` and `F` both parse into this struct; `F`'s 4-byte MPID is skipped.
+```cpp
+struct AddOrder {
+  std::uint16_t locate;
+  std::uint16_t tracking;
+  std::int64_t time;
+  std::uint64_t id;
+  Side side;
+  std::int64_t shares;
+  std::string stock;
+  std::int64_t price;
+
+  bool operator==(const AddOrder&) const = default;
+};
+```
+- All conversions happen in the parser, so the struct already holds the engine's types.
+- If the side byte is neither `B` nor `S`, the parser throws (bad input, rule 5).
+- `stock` is a `std::string`. It's cheap: strings shorter than 16 characters fit in the short-string buffer and don't allocate. It's kept to double-check against the locate.
+- To check whether a message is an `AddOrder`, use `std::holds_alternative<AddOrder>(msg)`.
+
 **Choice.**
+
 **Why.**
 
 | Alternative | Why not here | When it would win |
