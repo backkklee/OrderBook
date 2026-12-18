@@ -798,9 +798,13 @@ read_be(p, n):            // p points at std::uint8_t bytes
 
 Shifts avoid all three: they work on values, not memory, and they read one byte at a time.
 5. **Symbols.** One `OrderBook` per symbol. How do you find a symbol's stock locate code (the `R` message)? How do you ignore every other symbol cheaply? Which container maps locate → book?
+Use an std::vector<std::optional<OrderBook>> to map the locate code with the book. And an optional unordered_map<std::uint16_t, std::string> to map the locate code with the stock. Have a struct to parse R message and create a new orderbook for each new locate code in the R message only if the R's stock is one of the symbols I chose. The vector size will be set to 65536 slots once. Ignore the symbol: look up the locate, if it has no book then skip
 6. **Replace needs the side.** ITCH's `U` message has no side field: the new order keeps the original's side. Your `replace(old_id, Order)` needs a full `Order`, including the side. Where does the side come from: a book query (e.g. `side_of(id)`), or a different `replace` signature?
+Do a query for side_of(id) then put it in the new order.
 7. **Executions as reductions.** `E`, `C` and `X` give shares **removed**, but `reduce` takes the **new** quantity. You'll compute `remaining − removed` with `remaining_qty`. What should happen if `remaining_qty` says the id is unknown?
+record the first unknown id with its message number, count the rest, and report both at the end.
 8. **Should `add` ever match during replay?** NASDAQ has already matched everything. An `A` message is what's left **resting**, and executions arrive separately as `E`/`C`. So during replay, `add` should return **no trades**. If it does return some, what does that tell you, and what do you do?
+If it returns, there should be an input error which leaves 2 order matchable. I will record the message number and ids of the first one, count the rest, and report both at the end.
 9. **Your rules vs real data.** Entry 22 requires strictly increasing ids, and entry 24 requires non-decreasing time. Does real ITCH satisfy both, for the symbols you pick? **Measure it first** (count violations on the real file) before building on it. If ids aren't increasing, what's your fallback (entry 22's alternatives)?
 10. **Errors.** An unknown message type, a truncated final message, an execute for an unknown id. Which ones are fatal, and which are counted and skipped? (Entry 21: bad input vs bug.)
 11. **Proving it's right.** What checks will you run? For example: the book is never crossed after any message; zero unknown-id events for your symbols; adds return no trades; the totals add up (shares added − executed − cancelled = shares resting at the end); print the top of book at a few times and spot-check it.
@@ -828,6 +832,7 @@ struct AddOrder {
 - To check whether a message is an `AddOrder`, use `std::holds_alternative<AddOrder>(msg)`.
 
 **Choice.**
+For R message, keep only locate and stock, because the replay only needs locate → symbol.
 
 **Why.**
 
